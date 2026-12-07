@@ -51,17 +51,49 @@ export default function HomePage() {
           Natural Language Processing — Classroom Interactive Lab
         </p>
         <h1 className="text-2xl sm:text-4xl font-semibold tracking-tight text-zinc-950">
-          Five Core NLP Pipeline Demonstrations
+          End-to-End NLP Project &amp; Core Pipeline Modules
         </h1>
         <p className="text-sm sm:text-base text-zinc-600 max-w-2xl leading-relaxed">
-          Each tab above opens a dedicated page explaining the theory, the exact model built,
-          interactive sample sets alongside custom user input, live mathematical interpretation,
-          and the corresponding Python training and inference code.
+          Start with the live <strong>End-to-End Project</strong> that fetches real Hacker News
+          developer discussions and runs all five NLP stages into a sentiment and pain-point report,
+          or inspect each algorithm individually across tabs 1–5.
         </p>
       </header>
 
-      <section aria-label="NLP Topics Index">
-        <div className="divide-y divide-zinc-200 border-b border-zinc-200">
+      {/* Featured End-to-End Mini Project Row */}
+      <section className="border border-zinc-950 p-5 sm:p-6 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+          <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+            Complete Mini Project
+          </p>
+          <span className="text-xs font-mono text-zinc-600">
+            Hacker News API &rarr; 5-Stage NLP &rarr; Sentiment &amp; Pain-Point Radar
+          </span>
+        </div>
+        <h2 className="text-lg sm:text-xl font-semibold text-zinc-950">
+          Live Tech Feedback &amp; Pain-Point Radar
+        </h2>
+        <p className="text-sm text-zinc-700 leading-relaxed max-w-2xl">
+          Enter any product or technology (such as Docker, Next.js, or Samsung), fetch live
+          comments from the Hacker News Algolia API, train and evaluate a Multinomial Naive Bayes
+          model (80/20 split), run Preprocessing, Mining, TF-IDF Similarity, and N-gram LM, and
+          output categorized sentiment + recurring complaint themes.
+        </p>
+        <div className="pt-1">
+          <Link
+            href="/project"
+            className="inline-block px-4 py-2 text-xs sm:text-sm font-mono bg-zinc-950 text-white hover:bg-zinc-800 transition-colors"
+          >
+            Open End-to-End Project &rarr;
+          </Link>
+        </div>
+      </section>
+
+      <section aria-label="NLP Topics Index" className="space-y-3">
+        <p className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+          Individual Algorithm Explorers (Topics 01–05)
+        </p>
+        <div className="divide-y divide-zinc-200 border-t border-b border-zinc-200">
           {MODULES.map((mod) => (
             <Link
               key={mod.href}
@@ -87,17 +119,6 @@ export default function HomePage() {
             </Link>
           ))}
         </div>
-      </section>
-
-      <section className="space-y-2 text-xs sm:text-sm text-zinc-600">
-        <p className="font-mono text-zinc-950 uppercase tracking-wider text-xs">
-          How to Navigate in Demo
-        </p>
-        <p className="leading-relaxed max-w-2xl">
-          Use the top navigation tabs to switch directly between all five topics, load any of the
-          preset sample sets with one click, or type your own sentences to observe the models update
-          immediately.
-        </p>
       </section>
     </div>
   );

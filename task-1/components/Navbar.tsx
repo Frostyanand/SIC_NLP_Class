@@ -6,10 +6,11 @@ import { useEffect, useRef } from "react";
 
 export const NAV_ITEMS = [
   { href: "/", label: "Overview", shortLabel: "Overview" },
+  { href: "/project", label: "Project", shortLabel: "Project" },
   { href: "/text-mining", label: "1. Text Mining", shortLabel: "1. Mining" },
   { href: "/text-preprocessing", label: "2. Preprocessing", shortLabel: "2. Preprocess" },
   { href: "/text-representation", label: "3. Representation", shortLabel: "3. Represent" },
-  { href: "/language-modeling", label: "4. Language Model", shortLabel: "4. Language Model" },
+  { href: "/language-modeling", label: "4. Language Model", shortLabel: "4. LM" },
   { href: "/classification", label: "5. Classification", shortLabel: "5. Classify" },
 ];
 
@@ -32,13 +33,13 @@ export function Navbar() {
             SIC NLP / Task 1
           </Link>
           <span className="text-xs font-mono text-zinc-500">
-            5 Interactive Demos
+            Pipeline + 5 Modules
           </span>
         </div>
 
         <nav
           aria-label="Primary Navigation"
-          className="flex items-center gap-5 sm:gap-6 overflow-x-auto no-scrollbar -mb-px"
+          className="flex items-center gap-4 sm:gap-5 overflow-x-auto no-scrollbar -mb-px"
         >
           {NAV_ITEMS.map((item) => {
             const isActive =
@@ -51,7 +52,7 @@ export function Navbar() {
                 key={item.href}
                 href={item.href}
                 ref={isActive ? activeRef : null}
-                className={`py-3 text-xs sm:text-sm whitespace-nowrap border-b-2 transition-colors ${
+                className={`py-3 text-xs sm:text-[13px] whitespace-nowrap border-b-2 transition-colors ${
                   isActive
                     ? "border-zinc-950 text-zinc-950 font-medium"
                     : "border-transparent text-zinc-500 hover:text-zinc-900"
