@@ -12,6 +12,9 @@ import {
   splitNonEmptyLines,
   trainNaiveBayes,
   type LabeledExample,
+  type NBClassificationResult,
+  type NaiveBayesModel,
+  type SentenceCluster,
 } from "@/lib/nlp/engine";
 import { PYTHON_CODE } from "@/lib/nlp/pythonCode";
 
@@ -32,15 +35,65 @@ function serializeLabeledLines(items: LabeledExample[]): string {
   return items.map((item) => `${item.label} | ${item.text}`).join("\n");
 }
 
+function executeSimilarityGrouping(
+  text: string,
+  k: number,
+  measure = true
+): { clusters: SentenceCluster[]; count: number; durationMs: number | null } {
+  const t0 = measure && typeof performance !== "undefined" ? performance.now() : 0;
+  const lines = splitNonEmptyLines(text);
+  const { clusters } = groupSentencesBySimilarity(lines, k);
+  const t1 = measure && typeof performance !== "undefined" ? performance.now() : 0;
+  return {
+    clusters,
+    count: lines.length,
+    durationMs: measure ? Number(Math.max(0.01, t1 - t0).toFixed(2)) : null,
+  };
+}
+
+function executeNaiveBayes(
+  trainText: string,
+  testText: string,
+  measure = true
+): {
+  model: NaiveBayesModel;
+  trainCount: number;
+  results: NBClassificationResult[];
+  durationMs: number | null;
+} {
+  const t0 = measure && typeof performance !== "undefined" ? performance.now() : 0;
+  const parsedTrain = parseLabeledLines(trainText);
+  const model = trainNaiveBayes(parsedTrain, 1.0);
+  const results = classifyWithNaiveBayes(model, splitNonEmptyLines(testText));
+  const t1 = measure && typeof performance !== "undefined" ? performance.now() : 0;
+  return {
+    model,
+    trainCount: parsedTrain.length,
+    results,
+    durationMs: measure ? Number(Math.max(0.01, t1 - t0).toFixed(2)) : null,
+  };
+}
+
 export default function ClassificationPage() {
   const [mode, setMode] = useState<"similarity" | "supervised">("similarity");
 
-  // Mode A: Sentence Similarity Grouping (5-10 sentences -> clusters + most similar)
+  // Mode A: Sentence Similarity Grouping
   const [simSampleId, setSimSampleId] = useState(CLASSIFICATION_SIMILARITY_SAMPLES[0].id);
   const [simSentencesText, setSimSentencesText] = useState(
     CLASSIFICATION_SIMILARITY_SAMPLES[0].sentences.join("\n")
   );
   const [clusterK, setClusterK] = useState<number>(CLASSIFICATION_SIMILARITY_SAMPLES[0].k);
+  const [simOutput, setSimOutput] = useState<{
+    clusters: SentenceCluster[];
+    count: number;
+    durationMs: number | null;
+  } | null>(() =>
+    executeSimilarityGrouping(
+      CLASSIFICATION_SIMILARITY_SAMPLES[0].sentences.join("\n"),
+      CLASSIFICATION_SIMILARITY_SAMPLES[0].k,
+      false
+    )
+  );
 
   // Mode B: Supervised Naive Bayes
   const [supSampleId, setSupSampleId] = useState(CLASSIFICATION_SUPERVISED_SAMPLES[0].id);
@@ -50,22 +103,22 @@ export default function ClassificationPage() {
   const [testText, setTestText] = useState(
     CLASSIFICATION_SUPERVISED_SAMPLES[0].testSentences.join("\n")
   );
-
-  // Compute Mode A
-  const simLines = useMemo(() => splitNonEmptyLines(simSentencesText), [simSentencesText]);
-  const simResult = useMemo(
-    () => groupSentencesBySimilarity(simLines, clusterK),
-    [simLines, clusterK]
+  const [nbOutput, setNbOutput] = useState<{
+    model: NaiveBayesModel;
+    trainCount: number;
+    results: NBClassificationResult[];
+    durationMs: number | null;
+  } | null>(() =>
+    executeNaiveBayes(
+      serializeLabeledLines(CLASSIFICATION_SUPERVISED_SAMPLES[0].train),
+      CLASSIFICATION_SUPERVISED_SAMPLES[0].testSentences.join("\n"),
+      false
+    )
   );
 
-  // Compute Mode B
-  const parsedTrain = useMemo(() => parseLabeledLines(trainText), [trainText]);
-  const nbModel = useMemo(() => trainNaiveBayes(parsedTrain, 1.0), [parsedTrain]);
-  const testLines = useMemo(() => splitNonEmptyLines(testText), [testText]);
-  const nbResults = useMemo(
-    () => classifyWithNaiveBayes(nbModel, testLines),
-    [nbModel, testLines]
-  );
+  const simLineCount = splitNonEmptyLines(simSentencesText).length;
+  const trainLineCount = parseLabeledLines(trainText).length;
+  const testLineCount = splitNonEmptyLines(testText).length;
 
   const loadSimSample = (id: string) => {
     const found = CLASSIFICATION_SIMILARITY_SAMPLES.find((s) => s.id === id);
@@ -73,6 +126,7 @@ export default function ClassificationPage() {
     setSimSampleId(id);
     setSimSentencesText(found.sentences.join("\n"));
     setClusterK(found.k);
+    setSimOutput(null);
   };
 
   const loadSupSample = (id: string) => {
@@ -81,22 +135,29 @@ export default function ClassificationPage() {
     setSupSampleId(id);
     setTrainText(serializeLabeledLines(found.train));
     setTestText(found.testSentences.join("\n"));
+    setNbOutput(null);
   };
 
-  const flatSimPairs = useMemo(() => {
-    return simResult.clusters.flatMap((c) =>
+  const handleRunSimilarity = () => {
+    setSimOutput(executeSimilarityGrouping(simSentencesText, clusterK));
+  };
+
+  const handleRunNaiveBayes = () => {
+    setNbOutput(executeNaiveBayes(trainText, testText));
+  };
+
+  const topSimilarPair = useMemo(() => {
+    if (!simOutput) return null;
+    const flat = simOutput.clusters.flatMap((c) =>
       c.members.map((m) => ({
         ...m,
         clusterId: c.clusterId,
         keywords: c.topKeywords,
       }))
     );
-  }, [simResult]);
-
-  const topSimilarPair = useMemo(() => {
-    if (flatSimPairs.length === 0) return null;
-    return [...flatSimPairs].sort((a, b) => b.mostSimilarScore - a.mostSimilarScore)[0];
-  }, [flatSimPairs]);
+    if (flat.length === 0) return null;
+    return [...flat].sort((a, b) => b.mostSimilarScore - a.mostSimilarScore)[0];
+  }, [simOutput]);
 
   return (
     <TaskPageShell
@@ -121,21 +182,21 @@ export default function ClassificationPage() {
       demoSpec={
         <>
           <p>
-            This page provides two interactive classification workflows in one place:
+            This page provides two interactive classification workflows calculated live on click:
           </p>
           <p>
-            <strong>1. Similarity Grouping (5–10 sentences):</strong> Enter 5–10 sentences or pick
-            one of three 10-sentence presets to group similar sentences into topic clusters and
-            inspect each sentence&apos;s single most similar match.{" "}
-            <strong>2. Supervised Naive Bayes:</strong> Train on labeled examples and classify a
-            batch of test sentences with posterior probabilities and word-level evidence.
+            <strong>1. Similarity Grouping (5–10 sentences):</strong> Load one of three 10-sentence
+            presets or type your own sentences, then click{" "}
+            <strong>Run Similarity Grouping</strong> to cluster them and find each sentence&apos;s
+            most similar match. <strong>2. Supervised Naive Bayes:</strong> Train on labeled
+            examples and click <strong>Train &amp; Classify Sentences</strong> to score unseen text.
           </p>
         </>
       }
       howToRun={[
         "Switch between Cosine Similarity Grouping and Supervised Naive Bayes below.",
-        "Load one of the 3 preset datasets or enter your own 5–10 sentences.",
-        "Inspect assigned groups, nearest-neighbor cosine scores, or Naive Bayes class probabilities.",
+        "Load a preset dataset or edit the sentences directly in the input boxes.",
+        "Click the Run button to execute TF-IDF clustering or Naive Bayes training + inference live.",
       ]}
       demo={
         <div className="space-y-6">
@@ -186,13 +247,16 @@ export default function ClassificationPage() {
                   ))}
                 </div>
 
-                <div className="flex items-center gap-1.5 text-xs font-mono">
+                <div className="flex items-center gap-1.5 text-xs font-mono shrink-0">
                   <span className="text-zinc-500">Groups (k):</span>
                   {[2, 3, 4].map((kVal) => (
                     <button
                       key={kVal}
                       type="button"
-                      onClick={() => setClusterK(kVal)}
+                      onClick={() => {
+                        setClusterK(kVal);
+                        setSimOutput(null);
+                      }}
                       className={`px-2.5 py-1 border cursor-pointer ${
                         clusterK === kVal
                           ? "bg-zinc-950 text-white border-zinc-950"
@@ -206,12 +270,12 @@ export default function ClassificationPage() {
               </div>
 
               {/* 5-10 Sentences Textarea */}
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
                   <label htmlFor="cls-sim-input">
                     Enter 5–10 Sentences (1 per line — model groups similar ones together)
                   </label>
-                  <span>{simLines.length} sentences</span>
+                  <span>{simLineCount} sentences</span>
                 </div>
                 <textarea
                   id="cls-sim-input"
@@ -220,58 +284,82 @@ export default function ClassificationPage() {
                   onChange={(e) => {
                     setSimSampleId("custom");
                     setSimSentencesText(e.target.value);
+                    setSimOutput(null);
                   }}
                   className="w-full border border-zinc-300 bg-white p-3 text-xs sm:text-sm font-mono text-zinc-900 focus:outline-none focus:border-zinc-950"
                   placeholder="Enter 5 to 10 sentences, one per line..."
                 />
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRunSimilarity}
+                    className="px-4 py-2 text-xs sm:text-sm font-mono bg-zinc-950 text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                  >
+                    Run Similarity Grouping
+                  </button>
+                  <span className="text-xs font-mono text-zinc-500">
+                    {simOutput
+                      ? simOutput.durationMs !== null
+                        ? `Computed live in ${simOutput.durationMs} ms`
+                        : "Ready — click Run Similarity Grouping to re-compute live"
+                      : "Sentences or k changed — click Run Similarity Grouping"}
+                  </span>
+                </div>
               </div>
 
               {/* Cluster Groups Output */}
-              <div className="space-y-4">
-                <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500">
-                  Grouped Clusters &amp; Most Similar Sentence Matches
-                </h3>
-                <div className="divide-y divide-zinc-200 border border-zinc-200">
-                  {simResult.clusters.map((cluster) => (
-                    <div key={cluster.clusterId} className="p-4 space-y-3">
-                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 pb-2 border-b border-zinc-100">
-                        <span className="text-xs font-mono font-semibold text-zinc-950">
-                          Group {cluster.clusterId} ({cluster.members.length} sentences)
-                        </span>
-                        <span className="text-xs font-mono text-zinc-500">
-                          Keywords: {cluster.topKeywords.join(", ") || "—"}
-                        </span>
+              {simOutput ? (
+                <div className="space-y-4">
+                  <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+                    Grouped Clusters &amp; Most Similar Sentence Matches
+                  </h3>
+                  <div className="divide-y divide-zinc-200 border border-zinc-200">
+                    {simOutput.clusters.map((cluster) => (
+                      <div key={cluster.clusterId} className="p-4 space-y-3">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 pb-2 border-b border-zinc-100">
+                          <span className="text-xs font-mono font-semibold text-zinc-950">
+                            Group {cluster.clusterId} ({cluster.members.length} sentences)
+                          </span>
+                          <span className="text-xs font-mono text-zinc-500">
+                            Keywords: {cluster.topKeywords.join(", ") || "—"}
+                          </span>
+                        </div>
+                        <div className="space-y-2.5">
+                          {cluster.members.map((m) => (
+                            <div
+                              key={m.index}
+                              className="pl-3 border-l-2 border-zinc-950 space-y-1"
+                            >
+                              <p className="text-xs sm:text-sm text-zinc-950">
+                                <span className="font-mono text-zinc-400 mr-1.5">
+                                  S{m.index + 1}
+                                </span>
+                                {m.sentence}
+                              </p>
+                              <p className="text-xs font-mono text-zinc-500">
+                                Most similar &rarr;{" "}
+                                <span className="text-zinc-900 font-medium">
+                                  S{m.mostSimilarIndex + 1}
+                                </span>{" "}
+                                (cosine{" "}
+                                <span className="text-zinc-950 font-semibold tabular-nums">
+                                  {m.mostSimilarScore.toFixed(3)}
+                                </span>
+                                ): &ldquo;{m.mostSimilarSentence}&rdquo;
+                              </p>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="space-y-2.5">
-                        {cluster.members.map((m) => (
-                          <div
-                            key={m.index}
-                            className="pl-3 border-l-2 border-zinc-950 space-y-1"
-                          >
-                            <p className="text-xs sm:text-sm text-zinc-950">
-                              <span className="font-mono text-zinc-400 mr-1.5">
-                                S{m.index + 1}
-                              </span>
-                              {m.sentence}
-                            </p>
-                            <p className="text-xs font-mono text-zinc-500">
-                              Most similar &rarr;{" "}
-                              <span className="text-zinc-900 font-medium">
-                                S{m.mostSimilarIndex + 1}
-                              </span>{" "}
-                              (cosine{" "}
-                              <span className="text-zinc-950 font-semibold tabular-nums">
-                                {m.mostSimilarScore.toFixed(3)}
-                              </span>
-                              ): &ldquo;{m.mostSimilarSentence}&rdquo;
-                            </p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="border border-dashed border-zinc-300 p-6 text-center text-xs font-mono text-zinc-500">
+                  Click <strong>Run Similarity Grouping</strong> above to vectorize these{" "}
+                  {simLineCount} sentences and compute cosine clusters live.
+                </div>
+              )}
             </div>
           ) : (
             <div className="space-y-6">
@@ -298,9 +386,7 @@ export default function ClassificationPage() {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
                     <label htmlFor="cls-train">Training Data (Label | Sentence)</label>
-                    <span>
-                      {parsedTrain.length} docs &middot; {nbModel.classes.length} classes
-                    </span>
+                    <span>{trainLineCount} labeled docs</span>
                   </div>
                   <textarea
                     id="cls-train"
@@ -309,6 +395,7 @@ export default function ClassificationPage() {
                     onChange={(e) => {
                       setSupSampleId("custom");
                       setTrainText(e.target.value);
+                      setNbOutput(null);
                     }}
                     className="w-full border border-zinc-300 bg-white p-3 text-xs font-mono text-zinc-900 focus:outline-none focus:border-zinc-950"
                   />
@@ -317,66 +404,94 @@ export default function ClassificationPage() {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-mono text-zinc-500">
                     <label htmlFor="cls-test">Test Sentences to Classify (1 per line)</label>
-                    <span>{testLines.length} sentences</span>
+                    <span>{testLineCount} sentences</span>
                   </div>
                   <textarea
                     id="cls-test"
                     rows={8}
                     value={testText}
-                    onChange={(e) => setTestText(e.target.value)}
+                    onChange={(e) => {
+                      setTestText(e.target.value);
+                      setNbOutput(null);
+                    }}
                     className="w-full border border-zinc-300 bg-white p-3 text-xs font-mono text-zinc-900 focus:outline-none focus:border-zinc-950"
                   />
                 </div>
               </div>
 
-              {/* Predictions Table */}
-              <div className="space-y-2">
-                <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500">
-                  Naive Bayes Batch Predictions
-                </h3>
-                <div className="border border-zinc-200 overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-zinc-50 border-b border-zinc-200 font-mono text-zinc-500">
-                      <tr>
-                        <th className="py-2 px-3 font-medium">Test Sentence</th>
-                        <th className="py-2 px-3 font-medium">Predicted</th>
-                        <th className="py-2 px-3 font-medium">Class Probabilities</th>
-                        <th className="py-2 px-3 font-medium">Top Word Evidence</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-zinc-100">
-                      {nbResults.map((res, idx) => (
-                        <tr key={idx}>
-                          <td className="py-2.5 px-3 text-zinc-900 max-w-xs">{res.sentence}</td>
-                          <td className="py-2.5 px-3 font-mono font-semibold text-zinc-950 whitespace-nowrap">
-                            {res.predictedLabel}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-zinc-600 tabular-nums whitespace-nowrap">
-                            {res.probabilities
-                              .map((p) => `${p.label}: ${(p.prob * 100).toFixed(1)}%`)
-                              .join(" · ")}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-zinc-700">
-                            {res.evidenceTokens.map((e) => e.token).join(", ") || "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={handleRunNaiveBayes}
+                  className="px-4 py-2 text-xs sm:text-sm font-mono bg-zinc-950 text-white hover:bg-zinc-800 transition-colors cursor-pointer"
+                >
+                  Train &amp; Classify Sentences
+                </button>
+                <span className="text-xs font-mono text-zinc-500">
+                  {nbOutput
+                    ? nbOutput.durationMs !== null
+                      ? `Trained & classified live in ${nbOutput.durationMs} ms`
+                      : "Ready — click Train & Classify Sentences to re-run live"
+                    : "Training or test sentences updated — click Train & Classify Sentences"}
+                </span>
               </div>
+
+              {/* Predictions Table */}
+              {nbOutput ? (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+                    Naive Bayes Batch Predictions
+                  </h3>
+                  <div className="border border-zinc-200 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-zinc-50 border-b border-zinc-200 font-mono text-zinc-500">
+                        <tr>
+                          <th className="py-2 px-3 font-medium">Test Sentence</th>
+                          <th className="py-2 px-3 font-medium">Predicted</th>
+                          <th className="py-2 px-3 font-medium">Class Probabilities</th>
+                          <th className="py-2 px-3 font-medium">Top Word Evidence</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100">
+                        {nbOutput.results.map((res, idx) => (
+                          <tr key={idx}>
+                            <td className="py-2.5 px-3 text-zinc-900 max-w-xs">{res.sentence}</td>
+                            <td className="py-2.5 px-3 font-mono font-semibold text-zinc-950 whitespace-nowrap">
+                              {res.predictedLabel}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-zinc-600 tabular-nums whitespace-nowrap">
+                              {res.probabilities
+                                .map((p) => `${p.label}: ${(p.prob * 100).toFixed(1)}%`)
+                                .join(" · ")}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono text-zinc-700">
+                              {res.evidenceTokens.map((e) => e.token).join(", ") || "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="border border-dashed border-zinc-300 p-6 text-center text-xs font-mono text-zinc-500">
+                  Click <strong>Train &amp; Classify Sentences</strong> above to fit Naive Bayes
+                  on the {trainLineCount} labeled rows and predict the {testLineCount} test
+                  sentences.
+                </div>
+              )}
             </div>
           )}
         </div>
       }
       interpretation={
         mode === "similarity" ? (
-          simResult.clusters.length > 0 ? (
+          simOutput && simOutput.clusters.length > 0 ? (
             <>
               <p>
-                The model converted all <strong>{simLines.length}</strong> input sentences into
+                The model converted all <strong>{simOutput.count}</strong> input sentences into
                 L2-normalized TF-IDF vectors and grouped them into{" "}
-                <strong>{simResult.clusters.length}</strong> distinct clusters using cosine
+                <strong>{simOutput.clusters.length}</strong> distinct clusters using cosine
                 distance.
               </p>
               {topSimilarPair && (
@@ -396,31 +511,40 @@ export default function ClassificationPage() {
               )}
             </>
           ) : (
-            <p>Enter at least two sentences above to run similarity grouping.</p>
+            <p>
+              Click <strong>Run Similarity Grouping</strong> to cluster the current sentences and
+              inspect the nearest cosine matches.
+            </p>
           )
-        ) : (
+        ) : nbOutput ? (
           <>
             <p>
               Multinomial Naive Bayes learned class priors and word log-likelihoods over{" "}
-              <strong>{parsedTrain.length}</strong> labeled documents across{" "}
-              <strong>{nbModel.classes.length}</strong> classes ({nbModel.classes.join(", ")}) with
-              a vocabulary of <strong>{nbModel.vocabSize}</strong> tokens.
+              <strong>{nbOutput.trainCount}</strong> labeled documents across{" "}
+              <strong>{nbOutput.model.classes.length}</strong> classes (
+              {nbOutput.model.classes.join(", ")}) with a vocabulary of{" "}
+              <strong>{nbOutput.model.vocabSize}</strong> tokens.
             </p>
-            {nbResults[0] && (
+            {nbOutput.results[0] && (
               <p>
-                For the first test sentence (&ldquo;{nbResults[0].sentence}&rdquo;), the model
-                predicted <strong>{nbResults[0].predictedLabel}</strong> at{" "}
+                For the first test sentence (&ldquo;{nbOutput.results[0].sentence}&rdquo;), the
+                model predicted <strong>{nbOutput.results[0].predictedLabel}</strong> at{" "}
                 <strong>
-                  {((nbResults[0].probabilities[0]?.prob ?? 0) * 100).toFixed(1)}%
+                  {((nbOutput.results[0].probabilities[0]?.prob ?? 0) * 100).toFixed(1)}%
                 </strong>{" "}
                 confidence, driven primarily by tokens{" "}
                 <code className="font-mono bg-white border border-zinc-200 px-1">
-                  {nbResults[0].evidenceTokens.map((e) => e.token).join(", ")}
+                  {nbOutput.results[0].evidenceTokens.map((e) => e.token).join(", ")}
                 </code>
                 .
               </p>
             )}
           </>
+        ) : (
+          <p>
+            Click <strong>Train &amp; Classify Sentences</strong> to fit Naive Bayes and inspect
+            class probabilities and word evidence.
+          </p>
         )
       }
       pythonFilename="python/05_classification.py"
