@@ -353,3 +353,111 @@ export function runLivePipelineOnScraped() {
     },
   };
 }
+
+export function traceSingleReviewPipeline(text: string, stars?: number) {
+  const t0 = performance.now();
+
+  // Stage 1: Step-by-step preprocessing trace on the user's comment
+  const prep = preprocessText(text, {
+    lowercase: true,
+    stripPunctuation: true,
+    removeStopwords: true,
+    mode: "lemma",
+  });
+
+  // Stage 2 & 3: TF-IDF coordinates against the 600-review corpus vocabulary
+  const docs = DATASET.reviews.map((r) => `${r.title}. ${r.body}`);
+  const docTokens = docs.map((d) => tokenizeBasic(d, true));
+  const dfMap = new Map<string, number>();
+  for (const toks of docTokens) {
+    for (const t of new Set(toks)) {
+      dfMap.set(t, (dfMap.get(t) ?? 0) + 1);
+    }
+  }
+  const N = docs.length;
+  const inputTokens = tokenizeBasic(text, true);
+  const inputCounts = new Map<string, number>();
+  for (const t of inputTokens) {
+    inputCounts.set(t, (inputCounts.get(t) ?? 0) + 1);
+  }
+
+  const rawWeights: { term: string; tf: number; idf: number; weight: number; inCorpusDocs: number }[] = [];
+  let normSq = 0;
+  for (const [term, tf] of inputCounts.entries()) {
+    const df = dfMap.get(term) ?? 0;
+    const idf = Math.log((N + 1) / (df + 1)) + 1;
+    const rawW = tf * idf;
+    normSq += rawW * rawW;
+    rawWeights.push({ term, tf, idf: Number(idf.toFixed(3)), weight: rawW, inCorpusDocs: df });
+  }
+  const l2Norm = Math.sqrt(normSq) || 1;
+  const tfidfFeatures = rawWeights
+    .map((item) => ({
+      ...item,
+      weight: Number((item.weight / l2Norm).toFixed(4)),
+    }))
+    .sort((a, b) => b.weight - a.weight);
+
+  // Stage 4: Contrastive Negative (1-2★) vs Positive (4-5★) Language Model scoring
+  const negCorpus = docs.filter((_, i) => DATASET.reviews[i].stars <= 2).join("\n");
+  const posCorpus = docs.filter((_, i) => DATASET.reviews[i].stars >= 4).join("\n");
+  const negLm = trainNGramModel(negCorpus, 2, 0.5);
+  const posLm = trainNGramModel(posCorpus, 2, 0.5);
+  const negEval = evaluatePerplexity(negLm, text);
+  const posEval = evaluatePerplexity(posLm, text);
+
+  // Stage 5: Model inference (trained on the 600 HF-DistilBERT-labeled reviews) + Cosine top matches
+  const triage = triageNewReview(text);
+  const topSentProb = triage.sentimentProbs[0]?.prob ?? 0;
+  const hiddenChurnDetected = Boolean(
+    stars !== undefined &&
+      stars >= 3 &&
+      triage.sentiment === "NEGATIVE" &&
+      topSentProb >= 0.85
+  );
+
+  const t1 = performance.now();
+
+  return {
+    durationMs: Number(Math.max(0.1, t1 - t0).toFixed(2)),
+    rawInput: text,
+    stars: stars ?? null,
+    stage1Preprocessing: {
+      stages: prep.stages,
+      tokenTable: prep.tokenTable,
+      rawTokenCount: prep.rawTokenCount,
+      finalTokenCount: prep.finalTokenCount,
+      vocabReductionPct: prep.vocabReductionPct,
+      finalTokens: prep.finalTokens,
+    },
+    stage2And3Representation: {
+      corpusVocabSize: dfMap.size,
+      activeVectorDimensions: tfidfFeatures.length,
+      tfidfFeatures,
+      topSimilarReviews: triage.topMatches,
+    },
+    stage4LanguageModeling: {
+      negPerplexity: negEval.perplexity,
+      posPerplexity: posEval.perplexity,
+      verdict:
+        negEval.perplexity < posEval.perplexity
+          ? "Closer to 1–2★ Complaint Language Model"
+          : "Closer to 4–5★ Praise Language Model",
+      negTokenSteps: negEval.steps.slice(0, 12).map((s) => ({
+        context: s.context,
+        word: s.word,
+        prob: Number(s.prob.toFixed(5)),
+      })),
+    },
+    stage5ModelOutput: {
+      modelDescription:
+        "Multinomial Naive Bayes distilled from the 600 Hugging Face DistilBERT (SST-2 & MNLI) predictions",
+      predictedSentiment: triage.sentiment,
+      sentimentProbabilities: triage.sentimentProbs,
+      predictedRootCause: triage.rootCause,
+      rootCauseProbabilities: triage.rootCauseProbs,
+      evidenceTokens: triage.evidenceTokens,
+      hiddenChurnDetected,
+    },
+  };
+}

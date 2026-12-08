@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { CodeBlock } from "@/components/CodeBlock";
 import { DetailsRunner } from "@/components/DetailsRunner";
+import { LiveReviewTracer } from "@/components/LiveReviewTracer";
 import { DATASET } from "@/lib/data";
 import { PYTHON_CODE } from "@/lib/nlp/pythonCode";
 
@@ -12,12 +13,12 @@ export default function ViewDetailsPage() {
           Pipeline Internals &amp; Model Audit
         </p>
         <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-950">
-          Scraped Data, NLP Pipeline &amp; Hugging Face Model Outputs
+          Scraped Data, NLP Pipeline &amp; Live Model Execution
         </h1>
         <p className="text-sm sm:text-base text-zinc-600 max-w-2xl leading-relaxed">
-          Inspect how the {DATASET.metadata.total_reviews} scraped WordPress.org reviews flow
-          through Preprocessing, Mining, TF-IDF Representation, and Language Modeling before being
-          fed into the pretrained Hugging Face DistilBERT models.
+          Test any unseen comment or review live through every NLP stage and classifier below, or
+          run the batch pipeline across all {DATASET.metadata.total_reviews} scraped WordPress.org
+          reviews to inspect what gets fed into the Hugging Face DistilBERT models.
         </p>
         <div className="pt-2">
           <Link
@@ -29,11 +30,18 @@ export default function ViewDetailsPage() {
         </div>
       </header>
 
-      <DetailsRunner />
+      <LiveReviewTracer />
+
+      <section className="space-y-4">
+        <h2 className="text-xs font-mono uppercase tracking-wider text-zinc-500">
+          02 / Full 600-Review Corpus Pipeline &amp; Hugging Face Evaluation
+        </h2>
+        <DetailsRunner />
+      </section>
 
       <section className="space-y-6 pt-4 border-t border-zinc-200">
         <h2 className="text-xs font-mono uppercase tracking-wider text-zinc-500">
-          Python Scraper &amp; Hugging Face Pipeline Source
+          03 / Python Scraper &amp; Hugging Face Pipeline Source
         </h2>
         <CodeBlock filename="python/01_scrape_reviews.py" code={PYTHON_CODE.scraper} />
         <CodeBlock filename="python/02_nlp_and_hf_pipeline.py" code={PYTHON_CODE.pipeline} />
