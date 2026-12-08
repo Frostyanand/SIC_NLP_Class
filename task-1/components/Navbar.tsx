@@ -4,9 +4,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 export const NAV_ITEMS = [
-  { href: "/", label: "Product Health", shortLabel: "Health" },
-  { href: "/reviews", label: "Scraped Reviews (600)", shortLabel: "Reviews (600)" },
-  { href: "/pipeline", label: "NLP & HF Pipeline", shortLabel: "NLP Pipeline" },
+  { href: "/", label: "Ask", shortLabel: "Ask" },
+  { href: "/reviews", label: "Reviews (600)", shortLabel: "Reviews (600)" },
+  { href: "/details", label: "View Details", shortLabel: "View Details" },
 ];
 
 export function Navbar() {
@@ -14,7 +14,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-zinc-200">
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-12 border-b border-zinc-100">
           <Link
             href="/"
@@ -23,8 +23,7 @@ export function Navbar() {
             PluginPulse
           </Link>
           <span className="text-xs font-mono text-zinc-500">
-            <span className="hidden sm:inline">600 Real Reviews · DistilBERT + 5-Stage NLP</span>
-            <span className="sm:hidden">n=600 · DistilBERT</span>
+            Plugin Feedback Intelligence
           </span>
         </div>
 

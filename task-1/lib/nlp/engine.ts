@@ -12,6 +12,9 @@ export const STOPWORDS = new Set([
   "this", "those", "through", "to", "too", "under", "until", "up", "very", "was",
   "we", "were", "what", "when", "where", "which", "while", "who", "whom", "why",
   "will", "with", "you", "your", "yours", "yourself", "yourselves",
+  "wp", "paragraph", "class", "div", "span", "html", "href", "http", "https",
+  "don", "didn", "doesn", "isn", "aren", "wasn", "won", "couldn", "wouldn",
+  "shouldn", "ve", "ll", "re", "im", "ive",
 ]);
 
 export function splitNonEmptyLines(text: string): string[] {
@@ -305,12 +308,18 @@ export function simpleLemmatize(word: string): string {
     if (base.length > 2 && base[base.length - 1] === base[base.length - 2]) {
       return base.slice(0, -1);
     }
+    if (/[vcg]$/.test(base) || ["updat", "creat", "mak", "sav", "us", "chang", "forc", "releas"].includes(base)) {
+      return base + "e";
+    }
     return base;
   }
-  if (w.endsWith("ed") && w.length > 4) {
+  if (w.endsWith("ed") && w.length > 4 && !w.endsWith("eed")) {
     const base = w.slice(0, -2);
     if (base.length > 2 && base[base.length - 1] === base[base.length - 2]) {
       return base.slice(0, -1);
+    }
+    if (["updat", "creat", "us", "chang", "forc", "releas", "remov", "bas"].includes(base)) {
+      return base + "e";
     }
     return base;
   }
